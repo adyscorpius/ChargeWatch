@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'   # trigger on version tags e.g. v1.0.0
+
+permissions:
+  contents: write  # needed to create GitHub Releases and upload assets
+
+jobs:
+  build:
+    name: Build & Release
+    runs-on: macos-latest
+
+    steps:
+      # ── Checkout ────────────────────────────────────────────────────
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── Select Xcode ────────────────────────────────────────────────
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      # ── Build (unsigned, for distribution without notarisation) ─────
+      - name: Build Release
+        run: |
+          xcodebuild \
+            -project ChargeWatch.xcodeproj \
+            -scheme ChargeWatch \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+      # ── Locate the built .app ────────────────────────────────────────
+      - name: Find .app
+        id: find_app
+        run: |
+          APP=$(find build/DerivedData -name "ChargeWatch.app" -type d | head -1)
+          echo "app_path=$APP" >> $GITHUB_OUTPUT
+          echo "Found app at: $APP"
+
+      # ── Package into a .dmg ─────────────────────────────────────────
+      - name: Create DMG
+        run: |
+          mkdir -p dist
+          hdiutil create \
+            -volname "ChargeWatch" \
+            -srcfolder "${{ steps.find_app.outputs.app_path }}" \
+            -ov \
+            -format UDZO \
+            dist/ChargeWatch-${{ github.ref_name }}.dmg
+
+      # ── Create GitHub Release and upload DMG ─────────────────────────
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ChargeWatch ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: dist/ChargeWatch-${{ github.ref_name }}.dmg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
